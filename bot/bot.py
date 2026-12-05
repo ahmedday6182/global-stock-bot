@@ -118,9 +118,9 @@ def main() -> None:
         stop_loss_pct = float(item["stop_loss"])
 
         # Pour tester un week-end, commentez temporairement les 3 lignes suivantes :
-        if not is_market_open(exchange):
-            log(f"{ticker} ({exchange}) : marché fermé.")
-            continue
+        #if not is_market_open(exchange):
+            #log(f"{ticker} ({exchange}) : marché fermé.")
+            #continue
 
         yf_sym = to_yf_symbol(ticker, exchange)
         price, sma20 = fetch_price_and_sma20(yf_sym)
