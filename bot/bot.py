@@ -7,6 +7,7 @@ import yfinance as yf
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
 SUPABASE_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "")
 PARIS_TZ = pytz.timezone("Europe/Paris")
+FORCE_OPEN = os.environ.get("FORCE_OPEN", "false").lower() == "true"
 
 SB_HEADERS = {
     "apikey": SUPABASE_ANON_KEY,
@@ -108,6 +109,10 @@ def fetch_price_and_sma20(yf_symbol: str) -> tuple[float | None, float | None]:
 
 
 def main() -> None:
+    if not FORCE_OPEN and not is_market_open(exchange):
+    log(f"{ticker} ({exchange}) : marché fermé.")
+    continue
+    
     if not SUPABASE_URL or not SUPABASE_ANON_KEY:
         raise RuntimeError("Variables SUPABASE_URL ou SUPABASE_ANON_KEY manquantes.")
 
