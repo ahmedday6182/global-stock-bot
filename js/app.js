@@ -63,9 +63,15 @@ function renderWatchlist() {
     watchlist.forEach((item) => {
         const open = isMarketOpen(item.exchange);
         const currency = (item.exchange === 'NASDAQ' || item.exchange === 'NYSE') ? '$' : '€';
+        const displayName = item.name ? item.name : item.ticker;
+        const subTicker = item.name ? `<div class="text-xs text-slate-400">${item.ticker}</div>` : '';
+
         tbody.innerHTML += `
             <tr>
-                <td class="py-3 font-bold text-blue-400">${item.ticker}</td>
+                <td class="py-3">
+                    <div class="font-bold text-blue-400">${displayName}</div>
+                    ${subTicker}
+                </td>
                 <td class="py-3">${item.exchange}</td>
                 <td class="py-3">${item.budget} ${currency}</td>
                 <td class="py-3 text-red-400">-${item.stop_loss}%</td>
