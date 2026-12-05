@@ -163,9 +163,18 @@ def main() -> None:
             continue
 
         yf_sym = to_yf_symbol(ticker, exchange)
+
+        stock_name = item.get("name")
+        if not stock_name:
+            stock_name = fetch_stock_name(yf_sym, ticker)
+            if stock_name != ticker:
+                update_watchlist_name(int(item["id"]), stock_name)
+
+        label = f"{stock_name} ({ticker})" if stock_name and stock_name != ticker else ticker
+
         price, sma20 = fetch_price_and_sma20(yf_sym)
         if price is None or price <= 0 or sma20 is None:
-            log(f"⚠️ {ticker} ({yf_sym}) : impossible de récupérer le cours boursier.")
+            log(f"⚠️ {label} ({yf_sym}) : impossible de récupérer le cours boursier.")
             continue
 
         existing = pos_by_ticker.get(ticker)
