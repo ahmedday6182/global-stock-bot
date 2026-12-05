@@ -9,6 +9,8 @@ SUPABASE_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "")
 FORCE_OPEN = os.environ.get("FORCE_OPEN", "false").lower() == "true"
 
 PARIS_TZ = pytz.timezone("Europe/Paris")
+MAX_RADAR_CAP = 5
+VALID_PERIODS = {"1mo", "3mo", "6mo", "1y", "2y", "5y"}
 
 SB_HEADERS = {
     "apikey": SUPABASE_ANON_KEY,
@@ -161,10 +163,6 @@ def fetch_price_and_sma20(yf_symbol: str) -> tuple[float | None, float | None]:
     last_price = float(closes.iloc[-1])
     sma20 = float(closes.tail(20).mean()) if len(closes) >= 20 else float(closes.mean())
     return last_price, sma20
-
-
-MAX_RADAR_CAP = 5
-VALID_PERIODS = {"1mo", "3mo", "6mo", "1y", "2y", "5y"}
 
 
 def get_radar_config() -> dict:
