@@ -3,7 +3,10 @@ from datetime import datetime
 import pytz
 import requests
 import yfinance as yf
+import json
+from pathlib import Path
 
+RADAR_TICKERS_FILE = Path(__file__).resolve().parent.parent / "radar_tickers.json"
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
 SUPABASE_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "")
 FORCE_OPEN = os.environ.get("FORCE_OPEN", "false").lower() == "true"
