@@ -118,10 +118,14 @@ def to_yf_symbol(ticker: str, exchange: str) -> str:
 
 def fetch_stock_name(yf_symbol: str, fallback: str) -> str:
     try:
-        info = yf.Ticker(yf_symbol).info
-        return info.get("shortName") or info.get("longName") or fallback
+        t = yf.Ticker(yf_symbol)
+        info = t.info or {}
+        name = info.get("shortName") or info.get("longName")
+        if name:
+            return str(name).strip()
     except Exception:
-        return fallback
+        pass
+    return fallback
 
 
 def fetch_price_and_sma20(yf_symbol: str) -> tuple[float | None, float | None]:
