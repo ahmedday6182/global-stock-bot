@@ -61,6 +61,8 @@ def update_watchlist_name(item_id: int, name: str) -> None:
         json={"name": name},
         timeout=15,
     )
+    if not resp.ok:
+        log(f"⚠️ PATCH watchlist_items id={item_id} failed ({resp.status_code}): {resp.text}")
     resp.raise_for_status()
 
 
@@ -123,8 +125,9 @@ def fetch_stock_name(yf_symbol: str, fallback: str) -> str:
         name = info.get("shortName") or info.get("longName")
         if name:
             return str(name).strip()
-    except Exception:
-        pass
+        log(f"⚠️ {yf_symbol}: info keys={list(info.keys())[:8]} (no shortName/longName)")
+    except Exception as e:
+        log(f"⚠️ {yf_symbol}: fetch_stock_name error -> {e}")
     return fallback
 
 
