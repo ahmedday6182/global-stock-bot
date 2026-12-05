@@ -101,7 +101,78 @@
                 </table>
             </div>
         </section>
-
+        <!-- Radar -->
+        <section id="radar-section" class="bg-slate-900 border border-slate-800 rounded-xl p-6 mt-6">
+            <div class="flex flex-wrap items-center justify-between gap-4 mb-4">
+                <div>
+                    <h2 class="text-lg font-semibold text-white">Opportunités prometteuses (Max 5)</h2>
+                    <p class="text-xs text-slate-400">
+                        Analyse dynamique selon l'historique choisi — estimations indicatives, non garanties.
+                    </p>
+                </div>
+                <span id="radar-meta" class="text-xs text-slate-400">Chargement...</span>
+            </div>
+        
+            <form id="radar-config-form" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 mb-5 bg-slate-950/60 p-4 rounded-lg border border-slate-800">
+                <div>
+                    <label for="radar-period" class="block text-xs text-slate-400 mb-1">Historique</label>
+                    <select id="radar-period" class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-sm text-white">
+                        <option value="1mo">1 mois (1mo)</option>
+                        <option value="3mo">3 mois (3mo)</option>
+                        <option value="6mo" selected>6 mois (6mo)</option>
+                        <option value="1y">1 an (1y)</option>
+                        <option value="2y">2 ans (2y)</option>
+                        <option value="5y">5 ans (5y)</option>
+                    </select>
+                </div>
+        
+                <div>
+                    <label for="radar-sma" class="block text-xs text-slate-400 mb-1">Moyenne SMA</label>
+                    <input id="radar-sma" type="number" min="5" max="200" value="20"
+                           class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-sm text-white" />
+                </div>
+        
+                <div>
+                    <label for="radar-min-prob" class="block text-xs text-slate-400 mb-1">Prob. min (%)</label>
+                    <input id="radar-min-prob" type="number" min="1" max="99" value="55"
+                           class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-sm text-white" />
+                </div>
+        
+                <div>
+                    <label for="radar-max-picks" class="block text-xs text-slate-400 mb-1">Nb actions (max 5)</label>
+                    <input id="radar-max-picks" type="number" min="1" max="5" value="5"
+                           class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-2 text-sm text-white" />
+                </div>
+        
+                <div class="flex items-end">
+                    <button type="submit"
+                            class="w-full bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium rounded px-4 py-2 transition">
+                        Enregistrer
+                    </button>
+                </div>
+            </form>
+        
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-sm">
+                    <thead>
+                        <tr class="border-b border-slate-800 text-slate-400 text-xs uppercase">
+                            <th class="py-2 pr-3">#</th>
+                            <th class="py-2 pr-3">Action</th>
+                            <th class="py-2 pr-3">Place</th>
+                            <th class="py-2 pr-3">Cours</th>
+                            <th class="py-2 pr-3">Rentabilité est.</th>
+                            <th class="py-2">Prob. hausse est.</th>
+                        </tr>
+                    </thead>
+                    <tbody id="radar-picks-body" class="divide-y divide-slate-800/70">
+                        <tr>
+                            <td colspan="6" class="py-4 text-center text-slate-400">Aucune donnée radar pour le moment.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+        
         <!-- Journal des événements -->
         <section class="bg-slate-900 p-4 rounded-lg border border-slate-800">
             <div class="flex justify-between items-center mb-2">
