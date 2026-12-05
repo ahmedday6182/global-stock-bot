@@ -5,6 +5,7 @@ import requests
 import yfinance as yf
 import json
 from pathlib import Path
+import numpy as np
 
 RADAR_TICKERS_FILE = Path(__file__).resolve().parent.parent / "radar_tickers.json"
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
@@ -38,6 +39,16 @@ def log(msg: str) -> None:
             )
         except Exception:
             pass
+
+
+def build_sparkline(closes, points: int = 20) -> list[float]:
+    vals = [float(x) for x in closes.dropna().tolist() if float(x) > 0]
+    if not vals:
+        return []
+    if len(vals) <= points:
+        return [round(v, 4) for v in vals]
+    idx = np.linspace(0, len(vals) - 1, points).round().astype(int)
+    return [round(vals[i], 4) for i in idx]
 
 
 def sb_get(path: str) -> list[dict]:
@@ -335,6 +346,7 @@ def run_dynamic_radar(candidates: list[dict]) -> list[dict]:
             "history_period": period,
             "sma_window": sma_window,
             "_rank_score": rank_score,
+            "sparkline": build_sparkline(closes, 20),
         })
 
     scored.sort(key=lambda x: x["_rank_score"], reverse=True)
