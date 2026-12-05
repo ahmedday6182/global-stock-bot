@@ -37,7 +37,7 @@
             </div>
             <div class="bg-slate-900 p-4 rounded-lg border border-slate-800">
                 <p class="text-slate-400 text-xs uppercase tracking-wider">Statut du Moteur</p>
-                <p id="bot-status" class="text-lg font-semibold mt-1 text-amber-400">En pause (Mode Simulation)</p>
+                <p id="bot-status" class="text-lg font-semibold mt-1 text-amber-400">Chargement...</p>
             </div>
         </section>
 
@@ -76,7 +76,7 @@
                         </tr>
                     </thead>
                     <tbody id="watchlist-body" class="divide-y divide-slate-800">
-                        <!-- Rempli dynamiquement en JS -->
+                        <!-- Rempli dynamiquement depuis Supabase -->
                     </tbody>
                 </table>
             </div>
@@ -86,18 +86,28 @@
         <section class="bg-slate-900 p-4 rounded-lg border border-slate-800">
             <h2 class="text-sm font-semibold text-slate-400 mb-2">Journal système</h2>
             <div id="logs" class="bg-slate-950 p-3 rounded font-mono text-xs text-slate-300 h-32 overflow-y-auto space-y-1">
-                <div>> Interface initialisée. Prête pour la connexion à la base de données (Étape 2).</div>
+                <div>> Connexion à Supabase en cours...</div>
             </div>
         </section>
     </div>
 
+    <!-- =================================================================== -->
+    <!-- DÉBUT DU CODE JAVASCRIPT (Tout se passe ici, juste avant </body>)   -->
+    <!-- =================================================================== -->
     <script>
+        // 1. REMPLACEZ CES DEUX VALEURS PAR VOS CLÉS SUPABASE (Project Settings > API)
+        const SUPABASE_URL = 'https://creruybomdpkdnuyuort.supabase.co';
+        const SUPABASE_ANON_KEY = 'sb_publishable_8vkiHMdFq4g8D0bzW__ucQ_VWJ_N5pG';
+
+        const sbHeaders = {
+            'apikey': SUPABASE_ANON_KEY,
+            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+            'Content-Type': 'application/json',
+            'Prefer': 'return=representation'
+        };
+
         let isRunning = false;
-        let watchlist = JSON.parse(localStorage.getItem('global_watchlist')) || [
-            { ticker: 'MC', exchange: 'EURONEXT', budget: 1500, stopLoss: 5 },
-            { ticker: 'ASML', exchange: 'EURONEXT', budget: 1500, stopLoss: 6 },
-            { ticker: 'MSFT', exchange: 'NASDAQ', budget: 1500, stopLoss: 5 }
-        ];
+        let watchlist = [];
 
         function log(msg) {
             const logs = document.getElementById('logs');
@@ -105,26 +115,46 @@
             logs.scrollTop = logs.scrollHeight;
         }
 
-        // Vérification basique des heures d'ouverture (Heure de Paris)
+        // Vérification des heures d'ouverture (Heure de Paris)
         function isMarketOpen(exchange) {
             const now = new Date();
             const day = now.getDay();
-            if (day === 0 || day === 6) return false; // Week-end fermé
+            if (day === 0 || day === 6) return false;
 
             const minutes = now.getHours() * 60 + now.getMinutes();
             if (exchange === 'EURONEXT' || exchange === 'XETRA') {
-                return minutes >= (9 * 60) && minutes <= (17 * 60 + 30); // 09h00 - 17h30
+                return minutes >= (9 * 60) && minutes <= (17 * 60 + 30);
             }
             if (exchange === 'NASDAQ' || exchange === 'NYSE') {
-                return minutes >= (15 * 60 + 30) && minutes <= (22 * 60); // 15h30 - 22h00
+                return minutes >= (15 * 60 + 30) && minutes <= (22 * 60);
             }
             return false;
         }
 
+        // Mise à jour visuelle du bouton ON/OFF
+        function updateBotUI() {
+            const btn = document.getElementById('toggle-bot');
+            const status = document.getElementById('bot-status');
+            if (isRunning) {
+                btn.innerText = 'Arrêter le Bot';
+                btn.classList.remove('bg-emerald-600', 'hover:bg-emerald-500');
+                btn.classList.add('bg-red-600', 'hover:bg-red-500');
+                status.innerText = 'Actif — Surveillance des marchés';
+                status.className = 'text-lg font-semibold mt-1 text-emerald-400';
+            } else {
+                btn.innerText = 'Démarrer le Bot';
+                btn.classList.remove('bg-red-600', 'hover:bg-red-500');
+                btn.classList.add('bg-emerald-600', 'hover:bg-emerald-500');
+                status.innerText = 'En pause';
+                status.className = 'text-lg font-semibold mt-1 text-amber-400';
+            }
+        }
+
+        // Affichage du tableau des actions
         function renderWatchlist() {
             const tbody = document.getElementById('watchlist-body');
             tbody.innerHTML = '';
-            watchlist.forEach((item, index) => {
+            watchlist.forEach((item) => {
                 const open = isMarketOpen(item.exchange);
                 const currency = (item.exchange === 'NASDAQ' || item.exchange === 'NYSE') ? '$' : '€';
                 tbody.innerHTML += `
@@ -132,64 +162,116 @@
                         <td class="py-3 font-bold text-blue-400">${item.ticker}</td>
                         <td class="py-3">${item.exchange}</td>
                         <td class="py-3">${item.budget} ${currency}</td>
-                        <td class="py-3 text-red-400">-${item.stopLoss}%</td>
+                        <td class="py-3 text-red-400">-${item.stop_loss}%</td>
                         <td class="py-3">
                             <span class="px-2 py-0.5 rounded text-xs ${open ? 'bg-emerald-500/20 text-emerald-400' : 'bg-slate-800 text-slate-400'}">
                                 ${open ? 'Ouvert' : 'Fermé'}
                             </span>
                         </td>
                         <td class="py-3 text-right">
-                            <button onclick="removeStock(${index})" class="text-red-400 hover:text-red-300 text-xs">Supprimer</button>
+                            <button onclick="removeStock(${item.id})" class="text-red-400 hover:text-red-300 text-xs">Supprimer</button>
                         </td>
                     </tr>
                 `;
             });
-            localStorage.setItem('global_watchlist', JSON.stringify(watchlist));
         }
 
-        function addStock() {
+        // --- FONCTIONS DE COMMUNICATION AVEC SUPABASE ---
+
+        async function loadStateFromSupabase() {
+            try {
+                // 1. Charger l'état ON/OFF du bot
+                const cfgRes = await fetch(`${SUPABASE_URL}/rest/v1/bot_config?id=eq.1`, { headers: sbHeaders });
+                if (!cfgRes.ok) throw new Error('Erreur lecture bot_config (vérifiez vos clés ou RLS)');
+                const cfgData = await cfgRes.json();
+                if (cfgData[0]) {
+                    isRunning = cfgData[0].is_running;
+                    updateBotUI();
+                }
+
+                // 2. Charger la liste des actions
+                const listRes = await fetch(`${SUPABASE_URL}/rest/v1/watchlist_items?order=id.asc`, { headers: sbHeaders });
+                if (!listRes.ok) throw new Error('Erreur lecture watchlist_items');
+                watchlist = await listRes.json();
+                renderWatchlist();
+                log('Synchronisation Supabase réussie.');
+            } catch (err) {
+                log(`Erreur : ${err.message}`);
+            }
+        }
+
+        async function toggleBot() {
+            const nextState = !isRunning;
+            try {
+                const res = await fetch(`${SUPABASE_URL}/rest/v1/bot_config?id=eq.1`, {
+                    method: 'PATCH',
+                    headers: sbHeaders,
+                    body: JSON.stringify({ is_running: nextState, updated_at: new Date().toISOString() })
+                });
+                if (res.ok) {
+                    isRunning = nextState;
+                    updateBotUI();
+                    log(isRunning ? 'Bot démarré (sauvegardé sur Supabase).' : 'Bot arrêté (sauvegardé sur Supabase).');
+                }
+            } catch (err) {
+                log(`Erreur mise à jour état : ${err.message}`);
+            }
+        }
+
+        async function addStock() {
             const ticker = document.getElementById('ticker').value.trim().toUpperCase();
             const exchange = document.getElementById('exchange').value;
             const budget = parseFloat(document.getElementById('max-alloc').value);
             const stopLoss = parseFloat(document.getElementById('stop-loss').value);
 
-            if (!ticker || isNaN(budget)) return;
-            watchlist.push({ ticker, exchange, budget, stopLoss });
-            document.getElementById('ticker').value = '';
-            renderWatchlist();
-            log(`Action ajoutée : ${ticker} (${exchange})`);
-        }
+            if (!ticker || isNaN(budget) || isNaN(stopLoss)) return;
 
-        function removeStock(index) {
-            const removed = watchlist.splice(index, 1)[0];
-            renderWatchlist();
-            log(`Action retirée : ${removed.ticker}`);
-        }
-
-        function toggleBot() {
-            isRunning = !isRunning;
-            const btn = document.getElementById('toggle-bot');
-            const status = document.getElementById('bot-status');
-            if (isRunning) {
-                btn.innerText = 'Arrêter le Bot';
-                btn.classList.replace('bg-emerald-600', 'bg-red-600');
-                status.innerText = 'Actif — Surveillance des marchés ouverts';
-                status.className = 'text-lg font-semibold mt-1 text-emerald-400';
-                log('Commande envoyée : Démarrage du bot.');
-            } else {
-                btn.innerText = 'Démarrer le Bot';
-                btn.classList.replace('bg-red-600', 'bg-emerald-600');
-                status.innerText = 'En pause (Mode Simulation)';
-                status.className = 'text-lg font-semibold mt-1 text-amber-400';
-                log('Commande envoyée : Arrêt du bot.');
+            try {
+                const res = await fetch(`${SUPABASE_URL}/rest/v1/watchlist_items`, {
+                    method: 'POST',
+                    headers: sbHeaders,
+                    body: JSON.stringify({
+                        ticker: ticker,
+                        exchange: exchange,
+                        budget: budget,
+                        stop_loss: stopLoss
+                    })
+                });
+                const created = await res.json();
+                if (res.ok && created[0]) {
+                    watchlist.push(created[0]);
+                    document.getElementById('ticker').value = '';
+                    renderWatchlist();
+                    log(`Action ${ticker} ajoutée dans Supabase.`);
+                }
+            } catch (err) {
+                log(`Erreur ajout action : ${err.message}`);
             }
         }
 
+        async function removeStock(id) {
+            try {
+                const res = await fetch(`${SUPABASE_URL}/rest/v1/watchlist_items?id=eq.${id}`, {
+                    method: 'DELETE',
+                    headers: sbHeaders
+                });
+                if (res.ok) {
+                    watchlist = watchlist.filter(item => item.id !== id);
+                    renderWatchlist();
+                    log(`Action supprimée de Supabase.`);
+                }
+            } catch (err) {
+                log(`Erreur suppression : ${err.message}`);
+            }
+        }
+
+        // Horloge temps réel
         setInterval(() => {
             document.getElementById('market-clock').innerText = `Heure Paris : ${new Date().toLocaleTimeString()}`;
         }, 1000);
 
-        renderWatchlist();
+        // Lancement au chargement de la page
+        loadStateFromSupabase();
     </script>
 </body>
 </html>
