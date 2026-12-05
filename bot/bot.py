@@ -71,6 +71,14 @@ def close_position(position_id: int) -> None:
     resp.raise_for_status()
 
 
+def get_currency_symbol(exchange: str) -> str:
+    if exchange in ("NASDAQ", "NYSE"):
+        return "$"
+    if exchange == "LSE":
+        return "£"
+    return "€"
+
+
 def is_market_open(exchange: str) -> bool:
     now_paris = datetime.now(PARIS_TZ)
     if now_paris.weekday() >= 5:
@@ -114,12 +122,12 @@ def main() -> None:
         raise RuntimeError("Variables SUPABASE_URL ou SUPABASE_ANON_KEY manquantes.")
 
     if not get_bot_config():
-        log("Bot en pause dans Supabase (is_running = false). Fin du cycle.")
+        log("⏸️ Bot en pause sur l'interface — aucune analyse lancée.")
         return
 
     items = get_watchlist()
     if not items:
-        log("Watchlist vide. Fin du cycle.")
+        log("📭 Watchlist vide — ajoutez au moins une action sur le tableau de bord.")
         return
 
     positions = get_positions()
@@ -130,15 +138,16 @@ def main() -> None:
         exchange = str(item["exchange"]).upper()
         budget = float(item["budget"])
         stop_loss_pct = float(item["stop_loss"])
+        cur = get_currency_symbol(exchange)
 
         if not FORCE_OPEN and not is_market_open(exchange):
-            log(f"{ticker} ({exchange}) : marché fermé.")
+            log(f"🔒 {ticker} ({exchange}) : marché actuellement fermé.")
             continue
 
         yf_sym = to_yf_symbol(ticker, exchange)
         price, sma20 = fetch_price_and_sma20(yf_sym)
         if price is None or price <= 0 or sma20 is None:
-            log(f"{ticker} ({yf_sym}) : impossible de récupérer le prix.")
+            log(f"⚠️ {ticker} ({yf_sym}) : impossible de récupérer le cours boursier.")
             continue
 
         existing = pos_by_ticker.get(ticker)
@@ -148,31 +157,43 @@ def main() -> None:
             entry_price = float(existing["entry_price"])
             qty = int(existing["quantity"])
             stop_price = entry_price * (1.0 - stop_loss_pct / 100.0)
+            perf_pct = ((price - entry_price) / entry_price) * 100.0
 
             if price <= stop_price:
                 close_position(int(existing["id"]))
                 log(
-                    f"[VENTE STOP-LOSS] {ticker} x{qty} à {price:.2f} "
-                    f"(entrée: {entry_price:.2f}, stop: {stop_price:.2f})"
+                    f"🔴 VENTE STOP-LOSS {ticker} : {qty} action(s) vendue(s) à {price:.2f} {cur} "
+                    f"(Perf : {perf_pct:+.2f} % vs entrée {entry_price:.2f} {cur})"
                 )
             else:
                 log(
-                    f"[HOLD] {ticker} x{qty} | Prix: {price:.2f} | "
-                    f"Entrée: {entry_price:.2f} | Stop: {stop_price:.2f}"
+                    f"📊 SUIVI {ticker} (x{qty}) : {price:.2f} {cur} "
+                    f"({perf_pct:+.2f} % vs entrée {entry_price:.2f} {cur} | Stop-Loss à {stop_price:.2f} {cur})"
                 )
             continue
 
         # 2. Règle d'achat simple : prix sous la SMA20 et budget suffisant pour >= 1 action
         qty = int(budget // price)
         if qty < 1:
-            log(f"{ticker} : prix {price:.2f} supérieur au budget {budget:.2f} (0 action).")
+            log(
+                f"💸 {ticker} ({exchange}) : cours à {price:.2f} {cur}, "
+                f"budget max de {budget:.2f} {cur} insuffisant pour 1 action."
+            )
             continue
 
         if price < sma20:
+            stop_price = price * (1.0 - stop_loss_pct / 100.0)
+            total_cost = qty * price
             open_position(ticker, exchange, qty, price, stop_loss_pct)
-            log(f"[ACHAT SIMULÉ] {ticker} ({yf_sym}) x{qty} à {price:.2f} (SMA20: {sma20:.2f}, SL: -{stop_loss_pct}%)")
+            log(
+                f"🟢 ACHAT SIMULÉ {ticker} : {qty} action(s) à {price:.2f} {cur} "
+                f"(Total : {total_cost:.2f} {cur} | Moyenne 20j : {sma20:.2f} {cur} | Stop-Loss fixé à {stop_price:.2f} {cur})"
+            )
         else:
-            log(f"[ATTENTE] {ticker} ({yf_sym}) | Prix: {price:.2f} >= SMA20: {sma20:.2f}")
+            log(
+                f"⏳ {ticker} ({exchange}) : {price:.2f} {cur} — "
+                f"Pas d'achat (cours au-dessus de la moyenne 20j à {sma20:.2f} {cur})"
+            )
 
 
 if __name__ == "__main__":
