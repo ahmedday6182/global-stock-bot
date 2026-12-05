@@ -88,23 +88,36 @@ function renderWatchlist() {
     });
 }
 
-function renderPositions(positions) {
+function getCurrencySymbol(exchange) {
+    if (exchange === 'NASDAQ' || exchange === 'NYSE') return '$';
+    if (exchange === 'LSE') return '£';
+    return '€';
+}
+
+function renderPositions() {
     const tbody = document.getElementById('positions-body');
     if (!tbody) return;
-    if (!positions || positions.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5" class="py-3 text-slate-500">Aucune position ouverte.</td></tr>';
-        return;
-    }
     tbody.innerHTML = '';
+
     positions.forEach((pos) => {
-        const currency = (pos.exchange === 'NASDAQ' || pos.exchange === 'NYSE') ? '$' : '€';
+        const currency = getCurrencySymbol(pos.exchange);
+        const displayName = pos.name ? pos.name : pos.ticker;
+        const subTicker = pos.name ? `<div class="text-xs text-slate-400">${pos.ticker}</div>` : '';
+        const entryPrice = Number(pos.entry_price || 0);
+        const qty = Number(pos.quantity || 0);
+        const stopLossPct = Number(pos.stop_loss_pct || 0);
+        const stopPrice = entryPrice * (1 - stopLossPct / 100);
+
         tbody.innerHTML += `
             <tr>
-                <td class="py-3 font-bold text-emerald-400">${pos.ticker}</td>
+                <td class="py-3">
+                    <div class="font-bold text-blue-400">${displayName}</div>
+                    ${subTicker}
+                </td>
                 <td class="py-3">${pos.exchange}</td>
-                <td class="py-3">${pos.quantity}</td>
-                <td class="py-3">${Number(pos.entry_price).toFixed(2)} ${currency}</td>
-                <td class="py-3 text-red-400">-${pos.stop_loss_pct}%</td>
+                <td class="py-3">${qty}</td>
+                <td class="py-3">${entryPrice.toFixed(2)} ${currency}</td>
+                <td class="py-3 text-red-400">-${stopLossPct}% (${stopPrice.toFixed(2)} ${currency})</td>
             </tr>
         `;
     });
