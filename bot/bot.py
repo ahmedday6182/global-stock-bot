@@ -318,7 +318,7 @@ def run_dynamic_radar(candidates: list[dict]) -> list[dict]:
     for item in candidates[:120]:
         ticker = str(item["ticker"]).upper().strip()
         exchange = str(item["exchange"]).upper().strip()
-        yf_sym = item.get("yf_symbol") or to_yf_symbol(ticker, exchange)
+        yf_sym = (item.get("yf_symbol") or "").strip() or to_yf_symbol(ticker, exchange)
         cur = get_currency_symbol(exchange)
 
         hist = yf.Ticker(yf_sym).history(period=period, interval="1d")
