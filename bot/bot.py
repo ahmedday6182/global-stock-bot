@@ -6,8 +6,9 @@ import yfinance as yf
 
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
 SUPABASE_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "")
-PARIS_TZ = pytz.timezone("Europe/Paris")
 FORCE_OPEN = os.environ.get("FORCE_OPEN", "false").lower() == "true"
+
+PARIS_TZ = pytz.timezone("Europe/Paris")
 
 SB_HEADERS = {
     "apikey": SUPABASE_ANON_KEY,
@@ -109,10 +110,6 @@ def fetch_price_and_sma20(yf_symbol: str) -> tuple[float | None, float | None]:
 
 
 def main() -> None:
-    if not FORCE_OPEN and not is_market_open(exchange):
-            log(f"{ticker} ({exchange}) : marché fermé.")
-            continue
-    
     if not SUPABASE_URL or not SUPABASE_ANON_KEY:
         raise RuntimeError("Variables SUPABASE_URL ou SUPABASE_ANON_KEY manquantes.")
 
@@ -134,10 +131,9 @@ def main() -> None:
         budget = float(item["budget"])
         stop_loss_pct = float(item["stop_loss"])
 
-        # Pour tester un week-end, commentez temporairement les 3 lignes suivantes :
-        #if not is_market_open(exchange):
-            #log(f"{ticker} ({exchange}) : marché fermé.")
-            #continue
+        if not FORCE_OPEN and not is_market_open(exchange):
+            log(f"{ticker} ({exchange}) : marché fermé.")
+            continue
 
         yf_sym = to_yf_symbol(ticker, exchange)
         price, sma20 = fetch_price_and_sma20(yf_sym)
