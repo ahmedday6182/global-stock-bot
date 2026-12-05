@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Global Stock Bot — Tableau de Bord</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans p-4 md:p-8">
+
+    <div class="max-w-5xl mx-auto space-y-6">
+        <!-- En-tête -->
+        <header class="flex flex-col md:flex-row justify-between items-start md:items-center border-b border-slate-800 pb-4 gap-4">
+            <div>
+                <h1 class="text-2xl font-bold text-blue-400">🌍 Global Equities Bot</h1>
+                <p class="text-sm text-slate-400">Pilotage multi-marchés • Actions & ETF uniquement</p>
+            </div>
+            <div class="flex items-center gap-3">
+                <span id="market-clock" class="text-xs bg-slate-900 border border-slate-700 px-3 py-1.5 rounded text-slate-300 font-mono">
+                    Chargement horloge...
+                </span>
+                <button id="toggle-bot" onclick="toggleBot()" class="bg-emerald-600 hover:bg-emerald-500 px-4 py-2 rounded font-semibold text-sm transition">
+                    Démarrer le Bot
+                </button>
+            </div>
+        </header>
+
+        <!-- Résumé Portefeuille Multi-Devises -->
+        <section class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="bg-slate-900 p-4 rounded-lg border border-slate-800">
+                <p class="text-slate-400 text-xs uppercase tracking-wider">Liquidités EUR (Euronext)</p>
+                <p class="text-2xl font-bold mt-1 text-white">10 000,00 €</p>
+            </div>
+            <div class="bg-slate-900 p-4 rounded-lg border border-slate-800">
+                <p class="text-slate-400 text-xs uppercase tracking-wider">Liquidités USD (NYSE / NASDAQ)</p>
+                <p class="text-2xl font-bold mt-1 text-white">10 000,00 $</p>
+            </div>
+            <div class="bg-slate-900 p-4 rounded-lg border border-slate-800">
+                <p class="text-slate-400 text-xs uppercase tracking-wider">Statut du Moteur</p>
+                <p id="bot-status" class="text-lg font-semibold mt-1 text-amber-400">En pause (Mode Simulation)</p>
+            </div>
+        </section>
+
+        <!-- Gestion de la Watchlist Mondiale -->
+        <section class="bg-slate-900 p-5 rounded-lg border border-slate-800 space-y-4">
+            <h2 class="text-lg font-semibold">Liste des actions suivies (Watchlist)</h2>
+            
+            <!-- Formulaire d'ajout -->
+            <div class="grid grid-cols-1 md:grid-cols-5 gap-3">
+                <input type="text" id="ticker" placeholder="Symbole (ex: MC, AAPL)" class="bg-slate-950 border border-slate-700 rounded px-3 py-2 text-sm uppercase">
+                <select id="exchange" class="bg-slate-950 border border-slate-700 rounded px-3 py-2 text-sm">
+                    <option value="EURONEXT">Euronext Paris (EUR)</option>
+                    <option value="XETRA">Xetra Francfort (EUR)</option>
+                    <option value="NASDAQ">NASDAQ US (USD)</option>
+                    <option value="NYSE">NYSE US (USD)</option>
+                    <option value="LSE">Londres LSE (GBP)</option>
+                </select>
+                <input type="number" id="max-alloc" placeholder="Budget max / ligne" value="1000" class="bg-slate-950 border border-slate-700 rounded px-3 py-2 text-sm">
+                <input type="number" id="stop-loss" placeholder="Stop-Loss (%)" value="5" class="bg-slate-950 border border-slate-700 rounded px-3 py-2 text-sm">
+                <button onclick="addStock()" class="bg-blue-600 hover:bg-blue-500 rounded px-4 py-2 text-sm font-medium">
+                    + Ajouter l'action
+                </button>
+            </div>
+
+            <!-- Tableau des actions -->
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-sm">
+                    <thead>
+                        <tr class="border-b border-slate-800 text-slate-400">
+                            <th class="py-2">Symbole</th>
+                            <th class="py-2">Place Boursière</th>
+                            <th class="py-2">Budget Max</th>
+                            <th class="py-2">Stop-Loss</th>
+                            <th class="py-2">État Marché</th>
+                            <th class="py-2 text-right">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="watchlist-body" class="divide-y divide-slate-800">
+                        <!-- Rempli dynamiquement en JS -->
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- Journal des événements -->
+        <section class="bg-slate-900 p-4 rounded-lg border border-slate-800">
+            <h2 class="text-sm font-semibold text-slate-400 mb-2">Journal système</h2>
+            <div id="logs" class="bg-slate-950 p-3 rounded font-mono text-xs text-slate-300 h-32 overflow-y-auto space-y-1">
+                <div>> Interface initialisée. Prête pour la connexion à la base de données (Étape 2).</div>
+            </div>
+        </section>
+    </div>
+
+    <script>
+        let isRunning = false;
+        let watchlist = JSON.parse(localStorage.getItem('global_watchlist')) || [
+            { ticker: 'MC', exchange: 'EURONEXT', budget: 1500, stopLoss: 5 },
+            { ticker: 'ASML', exchange: 'EURONEXT', budget: 1500, stopLoss: 6 },
+            { ticker: 'MSFT', exchange: 'NASDAQ', budget: 1500, stopLoss: 5 }
+        ];
+
+        function log(msg) {
+            const logs = document.getElementById('logs');
+            logs.innerHTML += `<div>[${new Date().toLocaleTimeString()}] ${msg}</div>`;
+            logs.scrollTop = logs.scrollHeight;
+        }
+
+        // Vérification basique des heures d'ouverture (Heure de Paris)
+        function isMarketOpen(exchange) {
+            const now = new Date();
+            const day = now.getDay();
+            if (day === 0 || day === 6) return false; // Week-end fermé
+
+            const minutes = now.getHours() * 60 + now.getMinutes();
+            if (exchange === 'EURONEXT' || exchange === 'XETRA') {
+                return minutes >= (9 * 60) && minutes <= (17 * 60 + 30); // 09h00 - 17h30
+            }
+            if (exchange === 'NASDAQ' || exchange === 'NYSE') {
+                return minutes >= (15 * 60 + 30) && minutes <= (22 * 60); // 15h30 - 22h00
+            }
+            return false;
+        }
+
+        function renderWatchlist() {
+            const tbody = document.getElementById('watchlist-body');
+            tbody.innerHTML = '';
+            watchlist.forEach((item, index) => {
+                const open = isMarketOpen(item.exchange);
+                const currency = (item.exchange === 'NASDAQ' || item.exchange === 'NYSE') ? '$' : '€';
+                tbody.innerHTML += `
+                    <tr>
+                        <td class="py-3 font-bold text-blue-400">${item.ticker}</td>
+                        <td class="py-3">${item.exchange}</td>
+                        <td class="py-3">${item.budget} ${currency}</td>
+                        <td class="py-3 text-red-400">-${item.stopLoss}%</td>
+                        <td class="py-3">
+                            <span class="px-2 py-0.5 rounded text-xs ${open ? 'bg-emerald-500/20 text-emerald-400' : 'bg-slate-800 text-slate-400'}">
+                                ${open ? 'Ouvert' : 'Fermé'}
+                            </span>
+                        </td>
+                        <td class="py-3 text-right">
+                            <button onclick="removeStock(${index})" class="text-red-400 hover:text-red-300 text-xs">Supprimer</button>
+                        </td>
+                    </tr>
+                `;
+            });
+            localStorage.setItem('global_watchlist', JSON.stringify(watchlist));
+        }
+
+        function addStock() {
+            const ticker = document.getElementById('ticker').value.trim().toUpperCase();
+            const exchange = document.getElementById('exchange').value;
+            const budget = parseFloat(document.getElementById('max-alloc').value);
+            const stopLoss = parseFloat(document.getElementById('stop-loss').value);
+
+            if (!ticker || isNaN(budget)) return;
+            watchlist.push({ ticker, exchange, budget, stopLoss });
+            document.getElementById('ticker').value = '';
+            renderWatchlist();
+            log(`Action ajoutée : ${ticker} (${exchange})`);
+        }
+
+        function removeStock(index) {
+            const removed = watchlist.splice(index, 1)[0];
+            renderWatchlist();
+            log(`Action retirée : ${removed.ticker}`);
+        }
+
+        function toggleBot() {
+            isRunning = !isRunning;
+            const btn = document.getElementById('toggle-bot');
+            const status = document.getElementById('bot-status');
+            if (isRunning) {
+                btn.innerText = 'Arrêter le Bot';
+                btn.classList.replace('bg-emerald-600', 'bg-red-600');
+                status.innerText = 'Actif — Surveillance des marchés ouverts';
+                status.className = 'text-lg font-semibold mt-1 text-emerald-400';
+                log('Commande envoyée : Démarrage du bot.');
+            } else {
+                btn.innerText = 'Démarrer le Bot';
+                btn.classList.replace('bg-red-600', 'bg-emerald-600');
+                status.innerText = 'En pause (Mode Simulation)';
+                status.className = 'text-lg font-semibold mt-1 text-amber-400';
+                log('Commande envoyée : Arrêt du bot.');
+            }
+        }
+
+        setInterval(() => {
+            document.getElementById('market-clock').innerText = `Heure Paris : ${new Date().toLocaleTimeString()}`;
+        }, 1000);
+
+        renderWatchlist();
+    </script>
+</body>
+</html>
