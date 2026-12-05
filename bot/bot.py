@@ -401,7 +401,7 @@ def main() -> None:
                 f"Pas d'achat (cours au-dessus de la moyenne 20j à {sma20:.2f} {cur})"
             )
 
-run_dynamic_radar(items)
+    run_dynamic_radar(items)
 
 if __name__ == "__main__":
     main()
