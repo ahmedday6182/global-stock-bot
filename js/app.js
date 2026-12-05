@@ -45,6 +45,38 @@ async function fetchDailyPicks(limit = 5) {
     return Array.isArray(rows) ? rows.slice(0, 5) : [];
 }
 
+function renderSparklineSvg(values, positive = true) {
+    if (!Array.isArray(values) || values.length < 2) {
+        return `<span class="text-xs text-slate-500">—</span>`;
+    }
+    const width = 110;
+    const height = 32;
+    const pad = 3;
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const span = max - min || 1;
+
+    const coords = values.map((v, i) => {
+        const x = pad + (i / (values.length - 1)) * (width - pad * 2);
+        const y = height - pad - ((v - min) / span) * (height - pad * 2);
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+    });
+
+    const stroke = positive ? '#34d399' : '#fbbf24';
+    return `
+        <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" class="inline-block overflow-visible">
+            <polyline
+                fill="none"
+                stroke="${stroke}"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                points="${coords.join(' ')}"
+            />
+        </svg>
+    `;
+}
+
 function fillRadarForm(cfg) {
     const periodEl = document.getElementById('radar-period');
     const smaEl = document.getElementById('radar-sma');
@@ -100,6 +132,7 @@ function renderDailyPicks(picks, cfg) {
                 <td class="py-3 pr-3">${price} ${cur}</td>
                 <td class="py-3 pr-3 text-emerald-400 font-semibold">+${upside} %</td>
                 <td class="py-3 text-amber-300 font-semibold">${prob} %</td>
+                <td class="py-3 pr-3">${renderSparklineSvg(p.sparkline, Number(p.upside_pct || 0) >= 0)}</td>
             </tr>
         `;
     }).join('');
