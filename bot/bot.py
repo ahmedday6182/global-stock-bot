@@ -110,8 +110,8 @@ def fetch_price_and_sma20(yf_symbol: str) -> tuple[float | None, float | None]:
 
 def main() -> None:
     if not FORCE_OPEN and not is_market_open(exchange):
-    log(f"{ticker} ({exchange}) : marché fermé.")
-    continue
+            log(f"{ticker} ({exchange}) : marché fermé.")
+            continue
     
     if not SUPABASE_URL or not SUPABASE_ANON_KEY:
         raise RuntimeError("Variables SUPABASE_URL ou SUPABASE_ANON_KEY manquantes.")
