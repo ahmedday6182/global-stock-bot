@@ -2,6 +2,7 @@ import os
 from datetime import datetime
 import pytz
 import requests
+import yfinance as yf
 
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
 SUPABASE_ANON_KEY = os.environ.get("SUPABASE_ANON_KEY", "")
@@ -11,6 +12,7 @@ SB_HEADERS = {
     "apikey": SUPABASE_ANON_KEY,
     "Authorization": f"Bearer {SUPABASE_ANON_KEY}",
     "Content-Type": "application/json",
+    "Prefer": "return=representation",
 }
 
 
@@ -19,19 +21,40 @@ def log(msg: str) -> None:
     print(f"[{now_str}] {msg}", flush=True)
 
 
-def get_bot_config() -> bool:
-    url = f"{SUPABASE_URL}/rest/v1/bot_config?id=eq.1&select=is_running"
-    resp = requests.get(url, headers=SB_HEADERS, timeout=10)
+def sb_get(path: str) -> list[dict]:
+    resp = requests.get(f"{SUPABASE_URL}/rest/v1/{path}", headers=SB_HEADERS, timeout=15)
     resp.raise_for_status()
-    rows = resp.json()
+    return resp.json()
+
+
+def get_bot_config() -> bool:
+    rows = sb_get("bot_config?id=eq.1&select=is_running")
     return bool(rows and rows[0].get("is_running"))
 
 
 def get_watchlist() -> list[dict]:
-    url = f"{SUPABASE_URL}/rest/v1/watchlist_items?order=id.asc"
-    resp = requests.get(url, headers=SB_HEADERS, timeout=10)
+    return sb_get("watchlist_items?order=id.asc")
+
+
+def get_positions() -> list[dict]:
+    return sb_get("positions?order=id.asc")
+
+
+def open_position(ticker: str, exchange: str, qty: int, entry_price: float, stop_loss_pct: float) -> None:
+    payload = {
+        "ticker": ticker,
+        "exchange": exchange,
+        "quantity": qty,
+        "entry_price": round(entry_price, 4),
+        "stop_loss_pct": stop_loss_pct,
+    }
+    resp = requests.post(f"{SUPABASE_URL}/rest/v1/positions", headers=SB_HEADERS, json=payload, timeout=15)
     resp.raise_for_status()
-    return resp.json()
+
+
+def close_position(position_id: int) -> None:
+    resp = requests.delete(f"{SUPABASE_URL}/rest/v1/positions?id=eq.{position_id}", headers=SB_HEADERS, timeout=15)
+    resp.raise_for_status()
 
 
 def is_market_open(exchange: str) -> bool:
@@ -40,14 +63,36 @@ def is_market_open(exchange: str) -> bool:
         return False
 
     minutes = now_paris.hour * 60 + now_paris.minute
-
     if exchange in ("EURONEXT", "XETRA", "LSE"):
         return (9 * 60) <= minutes <= (17 * 60 + 30)
-
     if exchange in ("NASDAQ", "NYSE"):
         return (15 * 60 + 30) <= minutes <= (22 * 60)
-
     return False
+
+
+def to_yf_symbol(ticker: str, exchange: str) -> str:
+    t = ticker.upper().strip()
+    ex = exchange.upper().strip()
+    suffix_map = {
+        "EURONEXT": ".PA",
+        "XETRA": ".DE",
+        "LSE": ".L",
+    }
+    if "." in t:
+        return t
+    return f"{t}{suffix_map.get(ex, '')}"
+
+
+def fetch_price_and_sma20(yf_symbol: str) -> tuple[float | None, float | None]:
+    hist = yf.Ticker(yf_symbol).history(period="2mo", interval="1d")
+    if hist is None or hist.empty or "Close" not in hist:
+        return None, None
+    closes = hist["Close"].dropna()
+    if closes.empty:
+        return None, None
+    last_price = float(closes.iloc[-1])
+    sma20 = float(closes.tail(20).mean()) if len(closes) >= 20 else float(closes.mean())
+    return last_price, sma20
 
 
 def main() -> None:
@@ -63,17 +108,58 @@ def main() -> None:
         log("Watchlist vide. Fin du cycle.")
         return
 
+    positions = get_positions()
+    pos_by_ticker = {p["ticker"].upper(): p for p in positions}
+
     for item in items:
         ticker = str(item["ticker"]).upper()
         exchange = str(item["exchange"]).upper()
         budget = float(item["budget"])
-        stop_loss = float(item["stop_loss"])
+        stop_loss_pct = float(item["stop_loss"])
 
+        # Pour tester un week-end, commentez temporairement les 3 lignes suivantes :
         if not is_market_open(exchange):
             log(f"{ticker} ({exchange}) : marché fermé.")
             continue
 
-        log(f"[SIMULATION] {ticker} ({exchange}) ouvert | Budget max: {budget} | Stop-Loss: -{stop_loss}%")
+        yf_sym = to_yf_symbol(ticker, exchange)
+        price, sma20 = fetch_price_and_sma20(yf_sym)
+        if price is None or price <= 0 or sma20 is None:
+            log(f"{ticker} ({yf_sym}) : impossible de récupérer le prix.")
+            continue
+
+        existing = pos_by_ticker.get(ticker)
+
+        # 1. Vérification du Stop-Loss si une position est ouverte
+        if existing:
+            entry_price = float(existing["entry_price"])
+            qty = int(existing["quantity"])
+            stop_price = entry_price * (1.0 - stop_loss_pct / 100.0)
+
+            if price <= stop_price:
+                close_position(int(existing["id"]))
+                log(
+                    f"[VENTE STOP-LOSS] {ticker} x{qty} à {price:.2f} "
+                    f"(entrée: {entry_price:.2f}, stop: {stop_price:.2f})"
+                )
+            else:
+                log(
+                    f"[HOLD] {ticker} x{qty} | Prix: {price:.2f} | "
+                    f"Entrée: {entry_price:.2f} | Stop: {stop_price:.2f}"
+                )
+            continue
+
+        # 2. Règle d'achat simple : prix sous la SMA20 et budget suffisant pour >= 1 action
+        qty = int(budget // price)
+        if qty < 1:
+            log(f"{ticker} : prix {price:.2f} supérieur au budget {budget:.2f} (0 action).")
+            continue
+
+        if price < sma20:
+            open_position(ticker, exchange, qty, price, stop_loss_pct)
+            log(f"[ACHAT SIMULÉ] {ticker} ({yf_sym}) x{qty} à {price:.2f} (SMA20: {sma20:.2f}, SL: -{stop_loss_pct}%)")
+        else:
+            log(f"[ATTENTE] {ticker} ({yf_sym}) | Prix: {price:.2f} >= SMA20: {sma20:.2f}")
 
 
 if __name__ == "__main__":
