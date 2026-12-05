@@ -163,6 +163,159 @@ def fetch_price_and_sma20(yf_symbol: str) -> tuple[float | None, float | None]:
     return last_price, sma20
 
 
+MAX_RADAR_CAP = 5
+VALID_PERIODS = {"1mo", "3mo", "6mo", "1y", "2y", "5y"}
+
+
+def get_radar_config() -> dict:
+    default_cfg = {
+        "history_period": "6mo",
+        "sma_window": 20,
+        "min_prob_pct": 55,
+        "max_picks": MAX_RADAR_CAP,
+    }
+    try:
+        rows = sb_get("radar_config?id=eq.1&select=history_period,sma_window,min_prob_pct,max_picks")
+        if not rows:
+            return default_cfg
+        r = rows[0]
+        period = str(r.get("history_period") or "6mo").strip()
+        if period not in VALID_PERIODS:
+            period = "6mo"
+        sma_win = max(5, min(200, int(r.get("sma_window") or 20)))
+        min_prob = max(1, min(99, int(r.get("min_prob_pct") or 55)))
+        max_picks = max(1, min(MAX_RADAR_CAP, int(r.get("max_picks") or MAX_RADAR_CAP)))
+        return {
+            "history_period": period,
+            "sma_window": sma_win,
+            "min_prob_pct": min_prob,
+            "max_picks": max_picks,
+        }
+    except Exception as e:
+        log(f"⚠️ Lecture radar_config impossible, valeurs par défaut utilisées : {e}")
+        return default_cfg
+
+
+def compute_radar_metrics(closes, sma_window: int) -> tuple[float, float, int]:
+    """
+    Calcule :
+    - last_price : dernier cours de clôture
+    - upside_pct : potentiel indicatif (%) vers le plus haut de la période analysée
+    - prob_up_pct : estimation heuristique de probabilité de hausse (50% à 85%)
+    """
+    last_price = float(closes.iloc[-1])
+    period_high = float(closes.max())
+    window = max(1, min(int(sma_window), len(closes)))
+    sma_val = float(closes.tail(window).mean())
+
+    raw_upside = ((period_high - last_price) / last_price) * 100.0 if last_price > 0 else 0.0
+    upside_pct = round(max(raw_upside, 5.0), 2)
+
+    score = 55
+    if last_price > sma_val:
+        score += 10
+    if len(closes) >= 10:
+        recent_ret = ((last_price - float(closes.iloc[-10])) / float(closes.iloc[-10])) * 100.0
+        if recent_ret > 0:
+            score += 10
+    if last_price < sma_val and raw_upside >= 10.0:
+        score += 5
+
+    prob_up_pct = max(50, min(85, score))
+    return last_price, upside_pct, prob_up_pct
+
+
+def save_daily_picks(picks: list[dict]) -> None:
+    """Remplace le contenu de daily_picks par la sélection du jour (max 5)."""
+    del_resp = requests.delete(
+        f"{SUPABASE_URL}/rest/v1/daily_picks?id=gt.0",
+        headers=SB_HEADERS,
+        timeout=15,
+    )
+    del_resp.raise_for_status()
+
+    if not picks:
+        return
+
+    ins_resp = requests.post(
+        f"{SUPABASE_URL}/rest/v1/daily_picks",
+        headers=SB_HEADERS,
+        json=picks[:MAX_RADAR_CAP],
+        timeout=15,
+    )
+    ins_resp.raise_for_status()
+
+
+def run_dynamic_radar(candidates: list[dict]) -> list[dict]:
+    cfg = get_radar_config()
+    period = cfg["history_period"]
+    sma_window = cfg["sma_window"]
+    min_prob_pct = cfg["min_prob_pct"]
+    limit = min(cfg["max_picks"], MAX_RADAR_CAP)
+
+    scored = []
+    for item in candidates[:25]:
+        ticker = str(item["ticker"]).upper().strip()
+        exchange = str(item["exchange"]).upper().strip()
+        yf_sym = to_yf_symbol(ticker, exchange)
+        cur = get_currency_symbol(exchange)
+
+        hist = yf.Ticker(yf_sym).history(period=period, interval="1d")
+        if hist is None or hist.empty or "Close" not in hist:
+            continue
+        closes = hist["Close"].dropna()
+        if len(closes) < 5:
+            continue
+
+        last_price, upside_pct, prob_up_pct = compute_radar_metrics(closes, sma_window)
+        if prob_up_pct < min_prob_pct:
+            continue
+
+        stock_name = item.get("name") or fetch_stock_name(yf_sym, ticker)
+        rank_score = upside_pct * (prob_up_pct / 100.0)
+
+        scored.append({
+            "ticker": ticker,
+            "name": stock_name,
+            "exchange": exchange,
+            "currency": cur,
+            "price": round(last_price, 4),
+            "upside_pct": upside_pct,
+            "prob_up_pct": prob_up_pct,
+            "history_period": period,
+            "sma_window": sma_window,
+            "_rank_score": rank_score,
+        })
+
+    scored.sort(key=lambda x: x["_rank_score"], reverse=True)
+    top_picks = scored[:limit]
+
+    payload = [
+        {k: v for k, v in row.items() if k != "_rank_score"}
+        for idx, row in enumerate(top_picks, start=1)
+    ]
+    for idx, row in enumerate(payload, start=1):
+        row["rank_order"] = idx
+
+    save_daily_picks(payload)
+
+    if payload:
+        log(
+            f"🎯 Radar ({period}, SMA{sma_window}, min {min_prob_pct}%) — "
+            f"Top {len(payload)}/{limit} opportunités (estimations indicatives) :"
+        )
+        for p in payload:
+            label = f"{p['name']} ({p['ticker']})" if p["name"] and p["name"] != p["ticker"] else p["ticker"]
+            log(
+                f"  #{p['rank_order']} {label} [{p['exchange']}] : {p['price']:.2f} {p['currency']} "
+                f"| Rentabilité estimée : +{p['upside_pct']:.1f} % "
+                f"| Prob. hausse estimée : {p['prob_up_pct']} %"
+            )
+    else:
+        log(f"🎯 Radar ({period}, SMA{sma_window}) : aucune action ne dépasse {min_prob_pct} % de probabilité estimée.")
+
+    return payload
+
 def main() -> None:
     if not SUPABASE_URL or not SUPABASE_ANON_KEY:
         raise RuntimeError("Variables SUPABASE_URL ou SUPABASE_ANON_KEY manquantes.")
@@ -250,6 +403,7 @@ def main() -> None:
                 f"Pas d'achat (cours au-dessus de la moyenne 20j à {sma20:.2f} {cur})"
             )
 
+run_dynamic_radar(items)
 
 if __name__ == "__main__":
     main()
