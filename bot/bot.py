@@ -54,9 +54,20 @@ def get_positions() -> list[dict]:
     return sb_get("positions?order=id.asc")
 
 
-def open_position(ticker: str, exchange: str, qty: int, entry_price: float, stop_loss_pct: float) -> None:
+def update_watchlist_name(item_id: int, name: str) -> None:
+    resp = requests.patch(
+        f"{SUPABASE_URL}/rest/v1/watchlist_items?id=eq.{item_id}",
+        headers=SB_HEADERS,
+        json={"name": name},
+        timeout=15,
+    )
+    resp.raise_for_status()
+
+
+def open_position(ticker: str, name: str, exchange: str, qty: int, entry_price: float, stop_loss_pct: float) -> None:
     payload = {
         "ticker": ticker,
+        "name": name,
         "exchange": exchange,
         "quantity": qty,
         "entry_price": round(entry_price, 4),
@@ -105,6 +116,14 @@ def to_yf_symbol(ticker: str, exchange: str) -> str:
     return f"{t}{suffix_map.get(ex, '')}"
 
 
+def fetch_stock_name(yf_symbol: str, fallback: str) -> str:
+    try:
+        info = yf.Ticker(yf_symbol).info
+        return info.get("shortName") or info.get("longName") or fallback
+    except Exception:
+        return fallback
+
+
 def fetch_price_and_sma20(yf_symbol: str) -> tuple[float | None, float | None]:
     hist = yf.Ticker(yf_symbol).history(period="2mo", interval="1d")
     if hist is None or hist.empty or "Close" not in hist:
@@ -115,24 +134,6 @@ def fetch_price_and_sma20(yf_symbol: str) -> tuple[float | None, float | None]:
     last_price = float(closes.iloc[-1])
     sma20 = float(closes.tail(20).mean()) if len(closes) >= 20 else float(closes.mean())
     return last_price, sma20
-
-
-def fetch_stock_name(yf_symbol: str, fallback: str) -> str:
-    try:
-        info = yf.Ticker(yf_symbol).info
-        return info.get("shortName") or info.get("longName") or fallback
-    except Exception:
-        return fallback
-
-
-def update_watchlist_name(item_id: int, name: str) -> None:
-    resp = requests.patch(
-        f"{SUPABASE_URL}/rest/v1/watchlist_items?id=eq.{item_id}",
-        headers=SB_HEADERS,
-        json={"name": name},
-        timeout=15,
-    )
-    resp.raise_for_status()
 
 
 def main() -> None:
@@ -189,12 +190,12 @@ def main() -> None:
             if price <= stop_price:
                 close_position(int(existing["id"]))
                 log(
-                    f"🔴 VENTE STOP-LOSS {ticker} : {qty} action(s) vendue(s) à {price:.2f} {cur} "
+                    f"🔴 VENTE STOP-LOSS {label} : {qty} action(s) vendue(s) à {price:.2f} {cur} "
                     f"(Perf : {perf_pct:+.2f} % vs entrée {entry_price:.2f} {cur})"
                 )
             else:
                 log(
-                    f"📊 SUIVI {ticker} (x{qty}) : {price:.2f} {cur} "
+                    f"📊 SUIVI {label} (x{qty}) : {price:.2f} {cur} "
                     f"({perf_pct:+.2f} % vs entrée {entry_price:.2f} {cur} | Stop-Loss à {stop_price:.2f} {cur})"
                 )
             continue
@@ -203,7 +204,7 @@ def main() -> None:
         qty = int(budget // price)
         if qty < 1:
             log(
-                f"💸 {ticker} ({exchange}) : cours à {price:.2f} {cur}, "
+                f"💸 {label} ({exchange}) : cours à {price:.2f} {cur}, "
                 f"budget max de {budget:.2f} {cur} insuffisant pour 1 action."
             )
             continue
@@ -211,17 +212,6 @@ def main() -> None:
         if price < sma20:
             stop_price = price * (1.0 - stop_loss_pct / 100.0)
             total_cost = qty * price
-            open_position(ticker, exchange, qty, price, stop_loss_pct)
+            open_position(ticker, stock_name, exchange, qty, price, stop_loss_pct)
             log(
-                f"🟢 ACHAT SIMULÉ {ticker} : {qty} action(s) à {price:.2f} {cur} "
-                f"(Total : {total_cost:.2f} {cur} | Moyenne 20j : {sma20:.2f} {cur} | Stop-Loss fixé à {stop_price:.2f} {cur})"
-            )
-        else:
-            log(
-                f"⏳ {ticker} ({exchange}) : {price:.2f} {cur} — "
-                f"Pas d'achat (cours au-dessus de la moyenne 20j à {sma20:.2f} {cur})"
-            )
-
-
-if __name__ == "__main__":
-    main()
+                f"
