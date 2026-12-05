@@ -124,6 +124,17 @@ def fetch_stock_name(yf_symbol: str, fallback: str) -> str:
     except Exception:
         return fallback
 
+
+def update_watchlist_name(item_id: int, name: str) -> None:
+    resp = requests.patch(
+        f"{SUPABASE_URL}/rest/v1/watchlist_items?id=eq.{item_id}",
+        headers=SB_HEADERS,
+        json={"name": name},
+        timeout=15,
+    )
+    resp.raise_for_status()
+
+
 def main() -> None:
     if not SUPABASE_URL or not SUPABASE_ANON_KEY:
         raise RuntimeError("Variables SUPABASE_URL ou SUPABASE_ANON_KEY manquantes.")
