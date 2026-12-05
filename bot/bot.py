@@ -247,6 +247,54 @@ def save_daily_picks(picks: list[dict]) -> None:
     ins_resp.raise_for_status()
 
 
+def load_radar_universe() -> list[dict]:
+    if not RADAR_TICKERS_FILE.exists():
+        return []
+    try:
+        data = json.loads(RADAR_TICKERS_FILE.read_text(encoding="utf-8"))
+        if not isinstance(data, list):
+            return []
+        cleaned = []
+        for entry in data:
+            if not isinstance(entry, dict):
+                continue
+            ticker = str(entry.get("ticker", "")).upper().strip()
+            exchange = str(entry.get("exchange", "")).upper().strip()
+            if ticker and exchange:
+                cleaned.append({
+                    "ticker": ticker,
+                    "name": entry.get("name") or ticker,
+                    "exchange": exchange,
+                    "type": entry.get("type", "stock"),
+                })
+        return cleaned
+    except Exception as e:
+        log(f"⚠️ Lecture radar_tickers.json impossible : {e}")
+        return []
+
+
+def build_radar_candidates(watchlist_items: list[dict]) -> list[dict]:
+    merged: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+
+    for src in (watchlist_items or []) + load_radar_universe():
+        ticker = str(src.get("ticker", "")).upper().strip()
+        exchange = str(src.get("exchange", "")).upper().strip()
+        if not ticker or not exchange:
+            continue
+        key = (ticker, exchange)
+        if key in seen:
+            continue
+        seen.add(key)
+        merged.append({
+            "ticker": ticker,
+            "name": src.get("name") or ticker,
+            "exchange": exchange,
+            "type": src.get("type", "stock"),
+        })
+
+    return merged
+
 def run_dynamic_radar(candidates: list[dict]) -> list[dict]:
     cfg = get_radar_config()
     period = cfg["history_period"]
@@ -255,7 +303,7 @@ def run_dynamic_radar(candidates: list[dict]) -> list[dict]:
     limit = min(cfg["max_picks"], MAX_RADAR_CAP)
 
     scored = []
-    for item in candidates[:25]:
+    for item in candidates[:120]:
         ticker = str(item["ticker"]).upper().strip()
         exchange = str(item["exchange"]).upper().strip()
         yf_sym = to_yf_symbol(ticker, exchange)
@@ -404,7 +452,8 @@ def main() -> None:
                 f"Pas d'achat (cours au-dessus de la moyenne 20j à {sma20:.2f} {cur})"
             )
 
-    run_dynamic_radar(items)
+    radar_candidates = build_radar_candidates(items)
+    run_dynamic_radar(radar_candidates)
 
 if __name__ == "__main__":
     main()
