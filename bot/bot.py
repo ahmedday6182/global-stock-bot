@@ -18,7 +18,19 @@ SB_HEADERS = {
 
 def log(msg: str) -> None:
     now_str = datetime.now(PARIS_TZ).strftime("%H:%M:%S")
-    print(f"[{now_str}] {msg}", flush=True)
+    line = f"[{now_str}] {msg}"
+    print(line, flush=True)
+
+    if SUPABASE_URL and SUPABASE_ANON_KEY:
+        try:
+            requests.post(
+                f"{SUPABASE_URL}/rest/v1/bot_logs",
+                headers=SB_HEADERS,
+                json={"message": line},
+                timeout=10,
+            )
+        except Exception:
+            pass
 
 
 def sb_get(path: str) -> list[dict]:
