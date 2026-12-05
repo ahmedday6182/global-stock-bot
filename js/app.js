@@ -9,8 +9,151 @@ const sbHeaders = {
     'Prefer': 'return=representation'
 };
 
+const RADAR_HEADERS = {
+    apikey: SUPABASE_ANON_KEY,
+    Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+    'Content-Type': 'application/json',
+    Prefer: 'return=representation',
+};
+
 let isRunning = false;
 let watchlist = [];
+
+async function fetchRadarConfig() {
+    const res = await fetch(
+        `${SUPABASE_URL}/rest/v1/radar_config?id=eq.1&select=history_period,sma_window,min_prob_pct,max_picks`,
+        { headers: RADAR_HEADERS }
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status} (radar_config)`);
+    const rows = await res.json();
+    return rows[0] || {
+        history_period: '6mo',
+        sma_window: 20,
+        min_prob_pct: 55,
+        max_picks: 5,
+    };
+}
+
+async function fetchDailyPicks(limit = 5) {
+    const safeLimit = Math.max(1, Math.min(5, Number(limit) || 5));
+    const res = await fetch(
+        `${SUPABASE_URL}/rest/v1/daily_picks?order=rank_order.asc&limit=${safeLimit}`,
+        { headers: RADAR_HEADERS }
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status} (daily_picks)`);
+    const rows = await res.json();
+    return Array.isArray(rows) ? rows.slice(0, 5) : [];
+}
+
+function fillRadarForm(cfg) {
+    const periodEl = document.getElementById('radar-period');
+    const smaEl = document.getElementById('radar-sma');
+    const minProbEl = document.getElementById('radar-min-prob');
+    const maxPicksEl = document.getElementById('radar-max-picks');
+
+    if (periodEl && cfg.history_period) periodEl.value = cfg.history_period;
+    if (smaEl && cfg.sma_window) smaEl.value = cfg.sma_window;
+    if (minProbEl && cfg.min_prob_pct) minProbEl.value = cfg.min_prob_pct;
+    if (maxPicksEl && cfg.max_picks) maxPicksEl.value = Math.min(5, Math.max(1, Number(cfg.max_picks)));
+}
+
+function renderDailyPicks(picks, cfg) {
+    const tbody = document.getElementById('radar-picks-body');
+    const meta = document.getElementById('radar-meta');
+    if (!tbody) return;
+
+    const activePeriod = picks[0]?.history_period || cfg.history_period || '6mo';
+    const activeSma = picks[0]?.sma_window || cfg.sma_window || 20;
+    if (meta) {
+        meta.textContent = `Historique : ${activePeriod} | SMA ${activeSma} | Seuil ≥ ${cfg.min_prob_pct}% (${picks.length}/5 max)`;
+    }
+
+    if (!picks.length) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="6" class="py-4 text-center text-slate-400">
+                    Aucune opportunité retenue pour ces paramètres (${activePeriod}, SMA ${activeSma}).
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    tbody.innerHTML = picks.slice(0, 5).map((p) => {
+        const name = p.name && p.name !== p.ticker ? p.name : p.ticker;
+        const subTicker = p.name && p.name !== p.ticker
+            ? `<div class="text-xs text-slate-400">${p.ticker}</div>`
+            : '';
+        const cur = p.currency || '€';
+        const price = Number(p.price || 0).toFixed(2);
+        const upside = Number(p.upside_pct || 0).toFixed(1);
+        const prob = Number(p.prob_up_pct || 0);
+
+        return `
+            <tr>
+                <td class="py-3 pr-3 font-semibold text-slate-300">#${p.rank_order}</td>
+                <td class="py-3 pr-3">
+                    <div class="font-bold text-blue-400">${name}</div>
+                    ${subTicker}
+                </td>
+                <td class="py-3 pr-3">${p.exchange}</td>
+                <td class="py-3 pr-3">${price} ${cur}</td>
+                <td class="py-3 pr-3 text-emerald-400 font-semibold">+${upside} %</td>
+                <td class="py-3 text-amber-300 font-semibold">${prob} %</td>
+            </tr>
+        `;
+    }).join('');
+}
+
+async function saveRadarConfig(event) {
+    event.preventDefault();
+
+    const periodEl = document.getElementById('radar-period');
+    const smaEl = document.getElementById('radar-sma');
+    const minProbEl = document.getElementById('radar-min-prob');
+    const maxPicksEl = document.getElementById('radar-max-picks');
+
+    const payload = {
+        history_period: periodEl ? periodEl.value : '6mo',
+        sma_window: Math.max(5, Math.min(200, Number(smaEl?.value || 20))),
+        min_prob_pct: Math.max(1, Math.min(99, Number(minProbEl?.value || 55))),
+        max_picks: Math.max(1, Math.min(5, Number(maxPicksEl?.value || 5))),
+        updated_at: new Date().toISOString(),
+    };
+
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/radar_config?id=eq.1`, {
+        method: 'PATCH',
+        headers: RADAR_HEADERS,
+        body: JSON.stringify(payload),
+    });
+
+    if (!res.ok) {
+        alert(`Erreur lors de l'enregistrement de la configuration radar (HTTP ${res.status}).`);
+        return;
+    }
+
+    await loadRadarSection();
+    alert('Paramètres du radar enregistrés. Le bot utilisera ces réglages au prochain cycle (ou immédiatement via Run workflow).');
+}
+
+async function loadRadarSection() {
+    try {
+        const cfg = await fetchRadarConfig();
+        fillRadarForm(cfg);
+        const picks = await fetchDailyPicks(cfg.max_picks);
+        renderDailyPicks(picks, cfg);
+    } catch (err) {
+        console.error('Erreur chargement radar :', err);
+    }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    const form = document.getElementById('radar-config-form');
+    if (form) {
+        form.addEventListener('submit', saveRadarConfig);
+    }
+    loadRadarSection();
+});
 
 function appendUiLog(msg) {
     const logs = document.getElementById('logs');
