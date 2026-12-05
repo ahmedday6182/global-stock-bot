@@ -117,6 +117,13 @@ def fetch_price_and_sma20(yf_symbol: str) -> tuple[float | None, float | None]:
     return last_price, sma20
 
 
+def fetch_stock_name(yf_symbol: str, fallback: str) -> str:
+    try:
+        info = yf.Ticker(yf_symbol).info
+        return info.get("shortName") or info.get("longName") or fallback
+    except Exception:
+        return fallback
+
 def main() -> None:
     if not SUPABASE_URL or not SUPABASE_ANON_KEY:
         raise RuntimeError("Variables SUPABASE_URL ou SUPABASE_ANON_KEY manquantes.")
