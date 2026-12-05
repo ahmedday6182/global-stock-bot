@@ -1,6 +1,6 @@
 // 1. REMPLACEZ CES DEUX VALEURS PAR VOS CLÉS SUPABASE
-const SUPABASE_URL = 'https://VOTRE_PROJET.supabase.co';
-const SUPABASE_ANON_KEY = 'VOTRE_CLE_ANON_PUBLIQUE';
+const SUPABASE_URL = 'https://creruybomdpkdnuyuort.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_8vkiHMdFq4g8D0bzW__ucQ_VWJ_N5pG';
 
 const sbHeaders = {
     'apikey': SUPABASE_ANON_KEY,
