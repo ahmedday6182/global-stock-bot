@@ -62,7 +62,7 @@ def update_watchlist_name(item_id: int, name: str) -> None:
         timeout=15,
     )
     if not resp.ok:
-        log(f"⚠️ PATCH watchlist_items id={item_id} failed ({resp.status_code}): {resp.text}")
+        log(f"⚠️ Erreur mise à jour du nom (id={item_id}) : HTTP {resp.status_code}")
     resp.raise_for_status()
 
 
@@ -120,14 +120,34 @@ def to_yf_symbol(ticker: str, exchange: str) -> str:
 
 def fetch_stock_name(yf_symbol: str, fallback: str) -> str:
     try:
-        t = yf.Ticker(yf_symbol)
-        info = t.info or {}
+        resp = requests.get(
+            "https://query2.finance.yahoo.com/v1/finance/search",
+            params={"q": yf_symbol, "quotesCount": 3, "newsCount": 0},
+            headers={"User-Agent": "Mozilla/5.0"},
+            timeout=10,
+        )
+        if resp.ok:
+            quotes = resp.json().get("quotes") or []
+            for q in quotes:
+                if q.get("symbol") == yf_symbol:
+                    name = q.get("shortname") or q.get("longname")
+                    if name:
+                        return str(name).strip()
+            if quotes:
+                name = quotes[0].get("shortname") or quotes[0].get("longname")
+                if name:
+                    return str(name).strip()
+    except Exception:
+        pass
+
+    try:
+        info = yf.Ticker(yf_symbol).info or {}
         name = info.get("shortName") or info.get("longName")
         if name:
             return str(name).strip()
-        log(f"⚠️ {yf_symbol}: info keys={list(info.keys())[:8]} (no shortName/longName)")
-    except Exception as e:
-        log(f"⚠️ {yf_symbol}: fetch_stock_name error -> {e}")
+    except Exception:
+        pass
+
     return fallback
 
 
@@ -221,4 +241,15 @@ def main() -> None:
             total_cost = qty * price
             open_position(ticker, stock_name, exchange, qty, price, stop_loss_pct)
             log(
-                f"
+                f"🟢 ACHAT SIMULÉ {label} : {qty} action(s) à {price:.2f} {cur} "
+                f"(Total : {total_cost:.2f} {cur} | Moyenne 20j : {sma20:.2f} {cur} | Stop-Loss fixé à {stop_price:.2f} {cur})"
+            )
+        else:
+            log(
+                f"⏳ {label} ({exchange}) : {price:.2f} {cur} — "
+                f"Pas d'achat (cours au-dessus de la moyenne 20j à {sma20:.2f} {cur})"
+            )
+
+
+if __name__ == "__main__":
+    main()
